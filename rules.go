@@ -92,9 +92,9 @@ func (l library) find(kind, title string, year int) (Media, bool) {
 
 func (l library) link(m Media) string {
 	if m.Kind == "movie" {
-		return l.cfg.Radarr.PublicURL + "/movie/" + m.Slug
+		return l.cfg.Radarr.URL + "/movie/" + m.Slug
 	}
-	return l.cfg.Sonarr.PublicURL + "/series/" + m.Slug
+	return l.cfg.Sonarr.URL + "/series/" + m.Slug
 }
 
 func poster(m Media) string {
@@ -141,7 +141,7 @@ func requestCard(cfg Config, s Snapshot, lib library, r Request, now time.Time) 
 		return Card{}, false
 	}
 	c := Card{Key: ref("request", r.ID), Kind: kind, Title: r.Info.Title, RequestID: r.ID, By: r.RequestedBy.DisplayName,
-		Since: r.CreatedAt, Link: fmt.Sprintf("%s/%s/%d", cfg.Seerr.PublicURL, r.Type, r.Media.TmdbID)}
+		Since: r.CreatedAt, Link: fmt.Sprintf("%s/%s/%d", cfg.Seerr.URL, r.Type, r.Media.TmdbID)}
 	if len(r.Info.ReleaseDate) >= 4 {
 		c.Year, _ = strconv.Atoi(r.Info.ReleaseDate[:4])
 	}

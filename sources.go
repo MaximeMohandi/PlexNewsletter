@@ -17,6 +17,8 @@ import (
 
 const historyWindow = 8 * 24 * time.Hour
 
+var errUnset = errors.New("à brancher dans les réglages")
+
 type Client struct {
 	cfg    Config
 	http   *http.Client
@@ -34,8 +36,8 @@ func newClient(cfg Config) *Client {
 }
 
 func (c *Client) do(ctx context.Context, method string, s Service, path string, q url.Values, body any) (*http.Response, error) {
-	if s.Key == "" {
-		return nil, errors.New("clé API absente")
+	if s.URL == "" || s.Key == "" {
+		return nil, errUnset
 	}
 	if q == nil {
 		q = url.Values{}

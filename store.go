@@ -1,7 +1,6 @@
 package main
 
 import (
-	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -22,7 +21,6 @@ type JournalEntry struct {
 // State est tout ce que MediaHub retient entre deux démarrages.
 // shortcut: un fichier JSON suffit à cette taille ; passer à SQLite si l'on veut un historique long.
 type State struct {
-	Secret     []byte               `json:"secret"`
 	LastSlot   time.Time            `json:"lastSlot"`
 	LastWeekly time.Time            `json:"lastWeekly"`
 	Cursors    map[string]time.Time `json:"cursors"` // par source : tout ce qui précède a été annoncé
@@ -41,16 +39,11 @@ func loadState(dir string, now time.Time) (*State, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		// Premier démarrage : l'existant est la référence, il n'est pas annoncé.
 		s.LastSlot, s.LastWeekly = now, now
-		s.Secret = make([]byte, 32)
-		rand.Read(s.Secret)
 	case err != nil:
 		return nil, err
 	default:
 		if err := json.Unmarshal(raw, s); err != nil {
 			return nil, err
-		}
-		if len(s.Secret) < 32 {
-			return nil, errors.New("state.json : secret de session absent")
 		}
 	}
 	if s.Cursors == nil {
@@ -70,16 +63,19 @@ func loadState(dir string, now time.Time) (*State, error) {
 	return s, s.save(dir)
 }
 
-func (s *State) save(dir string) error {
-	raw, err := json.Marshal(s)
+func (s *State) save(dir string) error { return writeFile(dir, "state.json", s) }
+
+// writeFile remplace un fichier d'un seul coup, lisible par MediaHub seul.
+func writeFile(dir, name string, v any) error {
+	raw, err := json.Marshal(v)
 	if err != nil {
 		return err
 	}
-	tmp := filepath.Join(dir, "state.json.tmp")
+	tmp := filepath.Join(dir, name+".tmp")
 	if err := os.WriteFile(tmp, raw, 0o600); err != nil {
 		return err
 	}
-	return os.Rename(tmp, filepath.Join(dir, "state.json"))
+	return os.Rename(tmp, filepath.Join(dir, name))
 }
 
 func (s *State) log(e JournalEntry) {

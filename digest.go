@@ -164,7 +164,7 @@ func escape(s string) string {
 	return b.String()
 }
 
-func sendDiscord(ctx context.Context, client *http.Client, webhook string, d Digest, weekly bool) error {
+func sendDigest(ctx context.Context, client *http.Client, webhook string, d Digest, weekly bool) error {
 	type embed struct {
 		Title       string `json:"title"`
 		Description string `json:"description"`
@@ -185,10 +185,13 @@ func sendDiscord(ctx context.Context, client *http.Client, webhook string, d Dig
 	if weekly {
 		content = "Le point de la semaine"
 	}
-	raw, err := json.Marshal(map[string]any{
-		"username": "MediaHub", "content": content, "embeds": embeds,
-		"allowed_mentions": map[string]any{"parse": []string{}},
-	})
+	return postDiscord(ctx, client, webhook, map[string]any{"content": content, "embeds": embeds})
+}
+
+func postDiscord(ctx context.Context, client *http.Client, webhook string, message map[string]any) error {
+	message["username"] = "MediaHub"
+	message["allowed_mentions"] = map[string]any{"parse": []string{}}
+	raw, err := json.Marshal(message)
 	if err != nil {
 		return err
 	}

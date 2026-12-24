@@ -2,11 +2,11 @@
   import { onMount } from 'svelte'
   import Ticket from './Ticket.svelte'
   import Poster from './Poster.svelte'
+  import Settings from './Settings.svelte'
   import { api, bytes, count, day, days, moment, segments, since } from './lib.js'
 
   let board = $state.raw(null)
-  let logged = $state(null)
-  let password = $state('')
+  let settings = $state(location.hash === '#reglages')
   let error = $state('')
   let refreshing = $state(false)
   let sort = $state('size')
@@ -23,7 +23,8 @@
   const muted = $derived(board?.cards.filter((c) => c.muted) ?? [])
   const sleeping = $derived(group('sleeping').toSorted((a, b) => sort === 'size' ? (b.size ?? 0) - (a.size ?? 0) : a.since.localeCompare(b.since)))
   const visible = $derived(allSleeping ? sleeping : sleeping.slice(0, 16))
-  const troubles = $derived(board?.services.filter((s) => s.error) ?? [])
+  const troubles = $derived(board?.services.filter((s) => s.error && !s.unset) ?? [])
+  const unset = $derived(board?.services.filter((s) => s.unset) ?? [])
   const reading = $derived(board?.services.some((s) => !s.at && !s.error))
   const week = $derived(Object.entries(Object.groupBy(board?.additions ?? [], (a) => day(a.at, board.now))))
   const sleepingSize = $derived(sleeping.reduce((n, c) => n + (c.size ?? 0), 0))
@@ -41,8 +42,7 @@
       error = ''
       return await f()
     } catch (e) {
-      if (e.status === 401 && logged) logged = false
-      else error = e.message
+      error = e.message
     }
   }
   async function load() {
@@ -50,19 +50,10 @@
     try {
       const b = await api('/api/board')
       if (!tearing) board = b
-      logged = true
+      error = ''
     } catch (e) {
-      if (e.status === 401) logged = false
-      else error = e.message
+      error = e.message
     }
-  }
-  const login = (e) => {
-    e.preventDefault()
-    guard(async () => {
-      await api('/api/login', { password })
-      password = ''
-      await load()
-    })
   }
   const refresh = () => {
     refreshing = true
@@ -77,43 +68,46 @@
 
   onMount(() => {
     load()
+    const route = () => { settings = location.hash === '#reglages'; if (settings) scrollTo(0, 0) }
+    addEventListener('hashchange', route)
     const poll = () => (reading ? 3000 : 60000)
     let timer = setTimeout(function next() { load(); timer = setTimeout(next, poll()) }, 3000)
     document.addEventListener('visibilitychange', load)
-    return () => { clearTimeout(timer); document.removeEventListener('visibilitychange', load) }
+    return () => { clearTimeout(timer); removeEventListener('hashchange', route); document.removeEventListener('visibilitychange', load) }
   })
 </script>
 
-{#if logged === false}
-  <main class="door">
-    <form onsubmit={login}>
-      <div class="entry">
-        <h1>MediaHub</h1>
-        <label for="password">Mot de passe</label>
-        <input id="password" type="password" autocomplete="current-password" bind:value={password} required />
-        <p role="alert">{error}</p>
-      </div>
-      <button><span>Entrer</span></button>
-    </form>
-  </main>
-{:else if board}
+{#if board}
   <header>
     <strong>MediaHub</strong>
     <ul>
       {#each board.services as s (s.name)}
-        <li class={{ bad: s.error }}><a href={s.url} target="_blank" rel="noreferrer">{names[s.name]}</a>{s.error ? ' en panne' : ''}</li>
+        <li class={{ bad: s.error && !s.unset }}>
+          {#if s.unset}{names[s.name]} à brancher{:else}<a href={s.url} target="_blank" rel="noreferrer">{names[s.name]}</a>{s.error ? ' en panne' : ''}{/if}
+        </li>
       {/each}
     </ul>
     {#if board.dryRun}<span class="mode">Simulation : tes applications ne sont pas modifiées</span>{/if}
-    <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Lecture…' : 'Actualiser'}</button>
+    <div class="tools">
+      {#if !settings}
+        <button onclick={refresh} disabled={refreshing}>{refreshing ? 'Lecture…' : 'Actualiser'}</button>
+        <a href="#reglages">Réglages</a>
+      {/if}
+    </div>
   </header>
+
+  {#if settings}
+    <Settings {board} saved={(b) => (board = b)} close={() => { history.pushState(null, '', location.pathname); settings = false; scrollTo(0, 0) }} />
+  {:else}
 
   <main>
     <h1 class="marquee">
-      {#if reading}
+      {#if unset.length === board.services.length}
+        <a class="pink" href="#reglages">Branche tes applications</a>
+      {:else if reading}
         Lecture de tes applications…
       {:else if pending.length + overdue.length + sleeping.length === 0}
-        {troubles.length ? 'Il me manque des applications pour te répondre.' : "Rien ne t'attend. Bon film."}
+        {troubles.length + unset.length ? 'Il me manque des applications pour te répondre.' : "Rien ne t'attend. Bon film."}
       {:else}
         {#if pending.length}<a class="pink" href="#pending">{count(pending.length, 'demande', 'demandes')} à valider</a>{/if}
         {#if overdue.length}<a class="orange" href="#overdue">{overdue.length} en retard</a>{/if}
@@ -123,7 +117,7 @@
 
     {#if error}<p class="alert" role="alert">{error}</p>{/if}
     {#each troubles as s (s.name)}
-      <p class="alert"><b>{names[s.name]}</b> : {s.error}. {s.at ? `Données du ${moment(s.at)}.` : `Vérifie ${s.name.toUpperCase()}_URL et ${s.name.toUpperCase()}_API_KEY.`}</p>
+      <p class="alert"><b>{names[s.name]}</b> : {s.error}. {s.at ? `Données du ${moment(s.at)}.` : ''} <a href="#reglages">Vérifier les réglages</a></p>
     {/each}
 
     {#if pending.length}
@@ -199,7 +193,7 @@
       <section>
         <h2>Prochain résumé Discord</h2>
         <p class="quiet">{moment(board.nextDigest)}{board.weekly ? ', avec le point de la semaine' : ''}.
-          {#if !board.discord}Aucun webhook configuré : il ne sera pas envoyé.{/if}</p>
+          {#if !board.discord}<a href="#reglages">Ajoute un webhook</a> pour le recevoir.{/if}</p>
         {#if board.preview.length}
           <div class="discord">
             {#each board.preview as s (s.title)}
@@ -252,6 +246,7 @@
       </section>
     </div>
   </main>
+  {/if}
 {:else}
   <main class="door"><p role="status">{error || 'Ouverture…'}</p></main>
 {/if}
@@ -265,11 +260,12 @@
   header a:hover { color: var(--text); }
   .bad { color: var(--orange) !important; font-weight: 700; }
   .mode { color: var(--mint); }
-  header > button { margin-left: auto; }
-  header > button, .more, .sort button {
+  .tools { margin-left: auto; display: flex; gap: 10px; }
+  .tools > *, .more, .sort button {
     background: none; color: var(--text); border: 1px solid var(--line); border-radius: 5px; padding: 8px 14px; cursor: pointer; font-size: .9rem;
   }
-  :is(header > button, .more, .sort button):hover { border-color: var(--text-2); }
+  .tools a { text-decoration: none; }
+  :is(.tools > *, .more, .sort button):hover { border-color: var(--text-2); }
 
   .marquee { font: 900 clamp(3.1rem, 9.4vw, 8.4rem)/.86 var(--display); margin: clamp(32px, 6vw, 72px) 0 clamp(40px, 6vw, 80px); letter-spacing: -.012em; text-wrap: balance; }
   .marquee a { display: block; width: fit-content; text-decoration: none; }
@@ -280,6 +276,7 @@
   h2 { font: 800 2.1rem/1 var(--display); margin: 0 0 18px; }
   .quiet { color: var(--text-2); margin: 0 0 14px; }
   .alert { border: 1px solid var(--orange); border-radius: 5px; padding: 12px 16px; margin: 0 0 14px; }
+  .alert a, .quiet a { color: var(--text); text-underline-offset: 3px; }
   .alert:last-of-type { margin-bottom: 40px; }
 
   .tickets { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 370px), 1fr)); gap: 18px; }
@@ -331,13 +328,4 @@
   .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 
   .door { min-height: 100dvh; display: grid; place-items: center; padding: 20px; }
-  .door form { display: flex; color: var(--ink); width: min(100%, 460px); }
-  .entry { flex: 1; min-width: 0; background: var(--pink); padding: 28px; border-radius: 6px 0 0 6px; }
-  .entry h1 { font: 900 clamp(3rem, 14vw, 4.4rem)/.9 var(--display); margin: 0 0 28px; }
-  .entry label { font-weight: 700; font-size: .9rem; }
-  .entry input { width: 100%; font: inherit; padding: 10px 12px; margin-top: 6px; border: 2px solid var(--ink); border-radius: 4px; background: #fff; color: var(--ink); }
-  .entry p { margin: 8px 0 0; min-height: 1.5em; font-weight: 700; font-size: .9rem; }
-  .door form > button { flex: 0 0 82px; border: 0; border-left: 2px dashed rgb(16 33 43 / .45); background: var(--pink); color: inherit; cursor: pointer; border-radius: 0 6px 6px 0; transform-origin: 0 100%; transition: transform .25s; }
-  .door form > button:hover { transform: rotate(3deg) translateX(2px); }
-  .door form span { writing-mode: vertical-rl; rotate: 180deg; font: 900 2rem/1 var(--display); }
 </style>

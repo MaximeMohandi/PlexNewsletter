@@ -21,14 +21,15 @@ func main() {
 		}
 		return
 	}
-	if err := dropPrivileges(env("DATA_DIR", "data")); err != nil {
+	dir := env("DATA_DIR", "data")
+	if err := dropPrivileges(dir); err != nil {
 		log.Fatal(err)
 	}
-	cfg, err := loadConfig()
+	loc, err := time.LoadLocation(env("TZ", "Europe/Paris"))
 	if err != nil {
-		log.Fatal(err)
+		log.Fatal("TZ inconnu")
 	}
-	app, err := newApp(cfg, time.Now)
+	app, err := newApp(dir, loc, time.Now)
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -36,14 +37,14 @@ func main() {
 	defer stop()
 	go app.run(ctx)
 
-	srv := &http.Server{Addr: ":" + cfg.Port, Handler: app.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
+	srv := &http.Server{Addr: ":" + env("PORT", "8787"), Handler: app.handler(), ReadHeaderTimeout: 5 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() {
 		<-ctx.Done()
 		shut, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		srv.Shutdown(shut)
 	}()
-	log.Printf("MediaHub sur le port %s (simulation : %t, Discord : %t)", cfg.Port, cfg.DryRun, cfg.Webhook != "")
+	log.Printf("MediaHub sur le port %s (simulation : %t)", env("PORT", "8787"), app.live.Load().cfg.DryRun)
 	if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
 		log.Fatal(err)
 	}

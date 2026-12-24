@@ -1,18 +1,14 @@
-# Développement : MediaHub seul, branché sur les services existants, en simulation.
+# Développement. Tout se règle ensuite dans l'interface, page Réglages.
 services:
   mediahub:
     build: .
-    env_file: .env
+    user: "1000:1000"
     environment:
-      DRY_RUN: "true"
-      PORT: "8787"
+      TZ: ${TZ:-Europe/Paris}
     ports:
       - "${PORT:-8787}:8787"
     volumes:
       - data:/data
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]

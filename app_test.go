@@ -22,23 +22,20 @@ func setup(t *testing.T, dry bool) (*App, *fake.Server, *time.Time) {
 	apps := fake.New(sunday)
 	srv := httptest.NewServer(apps)
 	t.Cleanup(srv.Close)
-	for _, s := range []string{"RADARR", "SONARR", "SEERR", "TAUTULLI"} {
-		t.Setenv(s+"_URL", srv.URL+"/"+strings.ToLower(s))
-		t.Setenv(s+"_API_KEY", fake.Key)
-	}
-	t.Setenv("DASHBOARD_PASSWORD", "secret")
-	t.Setenv("DATA_DIR", t.TempDir())
-	t.Setenv("DRY_RUN", map[bool]string{true: "", false: "false"}[dry])
-	cfg, err := loadConfig()
-	if err != nil {
-		t.Fatal(err)
-	}
 	now := sunday
-	a, err := newApp(cfg, func() time.Time { return now })
+	paris, _ := time.LoadLocation("Europe/Paris")
+	a, err := newApp(t.TempDir(), paris, func() time.Time { return now })
 	if err != nil {
 		t.Fatal(err)
 	}
-	a.refresh(context.Background())
+	in := a.live.Load().cfg.settings()
+	for i := range in.Services {
+		in.Services[i].URL, in.Services[i].Key = srv.URL+"/"+in.Services[i].Name, fake.Key
+	}
+	in.DryRun = &dry
+	if err := a.configure(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
 	return a, apps, &now
 }
 
@@ -134,7 +131,9 @@ func TestDigest(t *testing.T) {
 		w.WriteHeader(status)
 	}))
 	defer hook.Close()
-	a.cfg.Webhook = hook.URL
+	l := *a.live.Load()
+	l.cfg.Webhooks = []Webhook{{Name: "salon", URL: hook.URL}}
+	a.live.Store(&l)
 	for src := range a.state.Cursors {
 		a.state.Cursors[src] = sunday.Add(-12 * time.Hour)
 	}
@@ -195,7 +194,7 @@ func TestMutePersists(t *testing.T) {
 	if _, err := a.act(context.Background(), "mute", "sleeping:3"); err != nil {
 		t.Fatal(err)
 	}
-	b, err := newApp(a.cfg, a.now)
+	b, err := newApp(a.dir, a.live.Load().cfg.Loc, a.now)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -208,10 +207,10 @@ func TestHTTPAccess(t *testing.T) {
 	a, _, _ := setup(t, true)
 	srv := httptest.NewServer(a.handler())
 	defer srv.Close()
-	call := func(method, path, body string, cookie *http.Cookie, origin string) *http.Response {
+	call := func(method, path, body, host, origin string) (int, string) {
 		req, _ := http.NewRequest(method, srv.URL+path, strings.NewReader(body))
-		if cookie != nil {
-			req.AddCookie(cookie)
+		if host != "" {
+			req.Host = host
 		}
 		if origin != "" {
 			req.Header.Set("Origin", origin)
@@ -220,44 +219,96 @@ func TestHTTPAccess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		t.Cleanup(func() { resp.Body.Close() })
-		return resp
+		defer resp.Body.Close()
+		raw, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(raw)
 	}
-	for _, p := range [][2]string{{"GET", "/api/board"}, {"POST", "/api/act"}, {"POST", "/api/refresh"}, {"GET", "/poster/radarr/1"}} {
-		if r := call(p[0], p[1], "{}", nil, ""); r.StatusCode != 401 {
-			t.Errorf("%v sans session : %d", p, r.StatusCode)
+	for _, path := range []string{"/api/board", "/api/settings"} {
+		if code, body := call("GET", path, "", "", ""); code != 200 || !json.Valid([]byte(body)) || strings.Contains(body, fake.Key) {
+			t.Errorf("%s : %d, clé exposée : %t", path, code, strings.Contains(body, fake.Key))
 		}
 	}
-	if r := call("POST", "/api/login", `{"password":"faux"}`, nil, ""); r.StatusCode != 401 {
-		t.Errorf("mauvais mot de passe : %d", r.StatusCode)
+	if code, _ := call("GET", "/poster/radarr/1", "", "", ""); code != 200 {
+		t.Errorf("affiche : %d", code)
 	}
-	r := call("POST", "/api/login", `{"password":"secret"}`, nil, "")
-	if r.StatusCode != 204 || len(r.Cookies()) != 1 {
-		t.Fatalf("connexion : %d", r.StatusCode)
+	if code, _ := call("POST", "/api/act", `{"action":"mute","key":"sleeping:3"}`, "", "http://ailleurs.example"); code != 403 {
+		t.Errorf("requête d'un autre site : %d", code)
 	}
-	c := r.Cookies()[0]
-	r = call("GET", "/api/board", "", c, "")
-	raw, _ := io.ReadAll(r.Body)
-	if r.StatusCode != 200 || !json.Valid(raw) || strings.Contains(string(raw), fake.Key) {
-		t.Errorf("dashboard : %d, clé exposée : %t", r.StatusCode, strings.Contains(string(raw), fake.Key))
+	for host, want := range map[string]int{"192.168.1.10:8787": 200, "serveur.local:8787": 200, "mediahub:8787": 200, "piege.example:8787": 403} {
+		if code, _ := call("GET", "/api/board", "", host, ""); code != want {
+			t.Errorf("%s : %d, attendu %d", host, code, want)
+		}
 	}
-	if r := call("GET", "/poster/radarr/1", "", c, ""); r.StatusCode != 200 || r.Header.Get("Content-Type") != "image/png" {
-		t.Errorf("affiche : %d", r.StatusCode)
+	if code, _ := call("POST", "/api/settings", `{}`, "", ""); code != 422 {
+		t.Errorf("réglages vides : %d", code)
 	}
-	if r := call("POST", "/api/act", `{"action":"mute","key":"sleeping:3"}`, c, "http://ailleurs.example"); r.StatusCode != 403 {
-		t.Errorf("requête d'un autre site : %d", r.StatusCode)
+}
+
+func TestSettings(t *testing.T) {
+	a, _, _ := setup(t, true)
+	ctx, cfg := context.Background(), func() Config { return a.live.Load().cfg }
+	hook := "https://discord.com/api/webhooks/123/abc_DEF-4"
+
+	in := cfg().settings()
+	in.Webhooks = []WebhookSettings{{Name: "Moi", URL: hook}, {URL: hook + "5"}}
+	if err := a.configure(ctx, in); err != nil {
+		t.Fatal(err)
 	}
-	forged := &http.Cookie{Name: cookieName, Value: "9999999999." + strings.Repeat("0", 64)}
-	if r := call("GET", "/api/board", "", forged, ""); r.StatusCode != 401 {
-		t.Errorf("session forgée : %d", r.StatusCode)
+	if cfg().Radarr.Key != fake.Key || len(cfg().Webhooks) != 2 || cfg().Webhooks[1].Name != "Discord" {
+		t.Errorf("secret vide : l'ancien doit rester, obtenu %+v", cfg())
+	}
+	again := cfg().settings()
+	again.Webhooks = again.Webhooks[:1]
+	if raw, _ := json.Marshal(again); strings.Contains(string(raw), "abc_DEF") || strings.Contains(string(raw), fake.Key) {
+		t.Error("un secret est renvoyé à l'interface")
+	}
+	if err := a.configure(ctx, again); err != nil || len(cfg().Webhooks) != 1 || cfg().Webhooks[0].URL != hook {
+		t.Errorf("webhooks : %+v, %v", cfg().Webhooks, err)
+	}
+	reloaded, err := loadConfig(a.dir, cfg().Loc)
+	if err != nil || reloaded.Radarr != cfg().Radarr || !reloaded.DryRun || len(reloaded.Webhooks) != 1 {
+		t.Errorf("après redémarrage : %+v, %v", reloaded, err)
+	}
+
+	for name, change := range map[string]func(*Settings){
+		"adresse changée sans clé": func(s *Settings) { s.Services[0].URL = "http://voleur.example" },
+		"adresse invalide":         func(s *Settings) { s.Services[0].URL = "radarr"; s.Services[0].Key = "x" },
+		"webhook étranger":         func(s *Settings) { s.Webhooks = []WebhookSettings{{URL: "https://voleur.example/api/webhooks/1/a"}} },
+		"simulation absente":       func(s *Settings) { s.DryRun = nil },
+		"horaires inversés":        func(s *Settings) { s.Morning = "20:00" },
+		"délai nul":                func(s *Settings) { s.UnwatchedDays = 0 },
+	} {
+		bad := cfg().settings()
+		change(&bad)
+		if err := a.configure(ctx, bad); err == nil {
+			t.Errorf("%s : accepté", name)
+		}
+	}
+	if cfg().Radarr.Key != fake.Key || cfg().Morning != 8*time.Hour+30*time.Minute {
+		t.Error("un refus a modifié les réglages")
+	}
+}
+
+func TestMovingDigestTimeDoesNotSendAtOnce(t *testing.T) {
+	a, _, now := setup(t, true)
+	before := sunday.Add(-12 * time.Hour)
+	a.state.LastSlot, a.state.LastWeekly = before, before
+	in := a.live.Load().cfg.settings()
+	in.Evening = "18:00" // il est 18 h 30
+	if err := a.configure(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if err := a.digest(context.Background()); err != nil || !a.state.LastSlot.Equal(*now) {
+		t.Errorf("résumé envoyé pour un horaire déjà passé : %v", a.state.LastSlot)
 	}
 }
 
 func TestErrorsNeverLeakKeys(t *testing.T) {
 	a, _, _ := setup(t, true)
-	s := a.cfg.Tautulli
+	l := a.live.Load()
+	s := l.cfg.Tautulli
 	s.URL = "http://127.0.0.1:1"
-	if err := a.client.get(context.Background(), s, "/api/v2", nil, nil); err == nil || strings.Contains(err.Error(), fake.Key) {
+	if err := l.client.get(context.Background(), s, "/api/v2", nil, nil); err == nil || strings.Contains(err.Error(), fake.Key) {
 		t.Errorf("erreur : %v", err)
 	}
 }
