@@ -192,11 +192,14 @@ func requestCard(cfg Config, s Snapshot, lib library, r Request, now time.Time) 
 		return classify("Sorti, aucun fichier trouvé")
 	}
 
-	missing, aired, settled := 0, 0, false
+	missing, aired, settled, unfollowed := 0, 0, false, 0
 	for _, rs := range r.Seasons {
 		se := m.Seasons[rs.SeasonNumber]
 		missing += se.Missing
 		aired += se.Aired
+		if rs.SeasonNumber > 0 && !se.Monitored && se.Aired == 0 && se.Total > 0 {
+			unfollowed++
+		}
 		// Un épisode diffusé aujourd'hui a droit au même délai qu'une demande.
 		if se.Missing == 1 && se.LastAiring.After(c.Since) {
 			c.Since = se.LastAiring // c'est l'épisode qui est en retard, pas la demande
@@ -204,8 +207,11 @@ func requestCard(cfg Config, s Snapshot, lib library, r Request, now time.Time) 
 		settled = settled || se.Missing > 1 || (se.Missing == 1 && now.Sub(se.LastAiring) > time.Duration(cfg.OverdueDays)*24*time.Hour)
 	}
 	switch {
+	case aired == 0 && unfollowed > 0:
+		c.MediaID = 0 // Sonarr ne cherche que les saisons suivies : le bouton serait sans effet
+		return classify("Saison non suivie dans Sonarr")
 	case aired == 0:
-		c.Group, c.Reason = "enroute", "Aucun épisode diffusé ou suivi"
+		c.Group, c.Reason = "enroute", "Pas encore diffusé"
 		return c, true
 	case missing == 0:
 		return Card{}, false

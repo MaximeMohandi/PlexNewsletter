@@ -17,6 +17,6 @@ Matin et soir : nouvelles demandes et ajouts. Dimanche soir : en plus, demandes 
 
 ## Limites connues
 
-- Tautulli ne connaît que les lectures faites depuis son installation. Un média absent de son inventaire n'est jamais déclaré endormi.
+- Tautulli ne connaît que les lectures faites depuis son installation. MediaHub lui demande une fois par jour de relire l'inventaire de Plex, même en simulation : seul le cache de Tautulli change.
 - Les demandes 4K ne sont pas distinguées des autres.
 - Le dashboard est en HTTP, prévu pour le réseau local ou WireGuard. Ne pas l'exposer sur Internet.

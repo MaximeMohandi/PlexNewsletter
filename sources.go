@@ -22,6 +22,7 @@ type Client struct {
 	http   *http.Client
 	mu     sync.Mutex
 	titles map[string]seerrTitle // fiches Seerr des médias absents de Radarr et Sonarr
+	plexAt time.Time             // dernière relecture de Plex demandée à Tautulli
 }
 
 func newClient(cfg Config) *Client {
@@ -140,6 +141,8 @@ type Media struct {
 }
 
 type Season struct {
+	Monitored  bool
+	Total      int
 	Missing    int
 	Aired      int
 	LastAiring time.Time
@@ -183,17 +186,20 @@ type arrItem struct {
 	Monitored   bool   `json:"monitored"`
 	HasFile     bool   `json:"hasFile"`
 	IsAvailable bool   `json:"isAvailable"`
+	Status      string `json:"status"`
 	SizeOnDisk  int64  `json:"sizeOnDisk"`
 	Statistics  struct {
 		SizeOnDisk       int64 `json:"sizeOnDisk"`
 		EpisodeFileCount int   `json:"episodeFileCount"`
 	} `json:"statistics"`
 	Seasons []struct {
-		SeasonNumber int `json:"seasonNumber"`
+		SeasonNumber int  `json:"seasonNumber"`
+		Monitored    bool `json:"monitored"`
 		Statistics   struct {
-			EpisodeFileCount int       `json:"episodeFileCount"`
-			EpisodeCount     int       `json:"episodeCount"` // épisodes diffusés et suivis
-			PreviousAiring   time.Time `json:"previousAiring"`
+			TotalEpisodeCount int       `json:"totalEpisodeCount"`
+			EpisodeFileCount  int       `json:"episodeFileCount"`
+			EpisodeCount      int       `json:"episodeCount"` // épisodes diffusés et suivis
+			PreviousAiring    time.Time `json:"previousAiring"`
 		} `json:"statistics"`
 	} `json:"seasons"`
 }
@@ -227,7 +233,8 @@ func (c *Client) arr(ctx context.Context, s Service, now time.Time) (Arr, error)
 	for _, it := range items {
 		m := Media{Kind: kind, ID: it.ID, Title: it.Title, Titles: []string{it.Title, it.OriginalTitle}, Year: it.Year,
 			ExternalID: it.TmdbID, Slug: it.TitleSlug, Size: it.SizeOnDisk, Monitored: it.Monitored,
-			HasFile: it.HasFile, Released: it.IsAvailable}
+			// isAvailable suit un réglage de Radarr et peut être vrai pour un film seulement annoncé.
+			HasFile: it.HasFile, Released: it.IsAvailable && it.Status == "released"}
 		for _, a := range it.AlternateTitles {
 			m.Titles = append(m.Titles, a.Title)
 		}
@@ -237,7 +244,7 @@ func (c *Client) arr(ctx context.Context, s Service, now time.Time) (Arr, error)
 			m.Seasons = map[int]Season{}
 			for _, se := range it.Seasons {
 				st := se.Statistics
-				m.Seasons[se.SeasonNumber] = Season{Missing: max(0, st.EpisodeCount-st.EpisodeFileCount), Aired: st.EpisodeCount, LastAiring: st.PreviousAiring}
+				m.Seasons[se.SeasonNumber] = Season{Monitored: se.Monitored, Total: st.TotalEpisodeCount, Missing: max(0, st.EpisodeCount-st.EpisodeFileCount), Aired: st.EpisodeCount, LastAiring: st.PreviousAiring}
 			}
 		}
 		out.Media = append(out.Media, m)
@@ -465,6 +472,9 @@ func (c *Client) plays(ctx context.Context) ([]Play, error) {
 	if err := c.tautulli(ctx, "get_libraries", url.Values{}, &libs); err != nil {
 		return nil, err
 	}
+	// Tautulli ne met pas seul son inventaire à jour : on lui demande de relire Plex une fois par jour.
+	// Cela ne modifie que son propre cache.
+	reread := time.Since(c.plexAt) > 24*time.Hour
 	var out []Play
 	for _, l := range libs {
 		kind := map[string]string{"movie": "movie", "show": "series"}[l.Type]
@@ -480,13 +490,20 @@ func (c *Client) plays(ctx context.Context) ([]Play, error) {
 				PlayCount flex   `json:"play_count"`
 			} `json:"data"`
 		}
-		if err := c.tautulli(ctx, "get_library_media_info", url.Values{"section_id": {string(l.ID)}, "length": {"50000"}}, &table); err != nil {
+		q := url.Values{"section_id": {string(l.ID)}, "length": {"50000"}}
+		if reread {
+			q.Set("refresh", "true")
+		}
+		if err := c.tautulli(ctx, "get_library_media_info", q, &table); err != nil {
 			return nil, err
 		}
 		for _, r := range table.Data {
 			out = append(out, Play{Kind: kind, RatingKey: string(r.RatingKey), Title: r.Title, Year: int(r.Year.int()),
 				AddedAt: time.Unix(r.AddedAt.int(), 0), Plays: r.PlayCount.int()})
 		}
+	}
+	if reread {
+		c.plexAt = time.Now()
 	}
 	return out, nil
 }

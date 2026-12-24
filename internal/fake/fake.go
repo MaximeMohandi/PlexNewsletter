@@ -23,10 +23,13 @@ type Server struct {
 	mu     sync.Mutex
 	Writes []string // toute requête autre que GET
 	Down   map[string]bool
+	reread map[string]bool
 	now    time.Time
 }
 
-func New(now time.Time) *Server { return &Server{now: now, Down: map[string]bool{}} }
+func New(now time.Time) *Server {
+	return &Server{now: now, Down: map[string]bool{}, reread: map[string]bool{}}
+}
 
 func (s *Server) SetDown(app string, down bool) {
 	s.mu.Lock()
@@ -78,7 +81,17 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case "get_libraries":
 			out = tautulli(list{obj{"section_id": "1", "section_type": "movie"}, obj{"section_id": 2, "section_type": "show"}, obj{"section_id": 3, "section_type": "artist"}})
 		case "get_library_media_info":
-			out = tautulli(obj{"data": s.plays(r.URL.Query().Get("section_id"))})
+			// Comme le vrai Tautulli, l'inventaire reste vide tant qu'on ne demande pas de relire Plex.
+			id := r.URL.Query().Get("section_id")
+			s.mu.Lock()
+			s.reread[id] = s.reread[id] || r.URL.Query().Get("refresh") == "true"
+			known := s.reread[id]
+			s.mu.Unlock()
+			rows := list{}
+			if known {
+				rows = s.plays(id)
+			}
+			out = tautulli(obj{"data": rows})
 		}
 	}
 	if strings.Contains(path, "mediacover/") {
@@ -100,7 +113,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 func tautulli(data any) obj { return obj{"response": obj{"result": "success", "data": data}} }
 
 func movie(id int, title string, year int, gb float64, file, available bool) obj {
-	return obj{"id": id, "title": title, "originalTitle": title, "year": year, "tmdbId": 1000 + id, "titleSlug": strconv.Itoa(1000 + id),
+	return obj{"id": id, "title": title, "originalTitle": title, "year": year, "tmdbId": 1000 + id, "status": map[bool]string{true: "released", false: "announced"}[available], "titleSlug": strconv.Itoa(1000 + id),
 		"monitored": true, "hasFile": file, "isAvailable": available, "sizeOnDisk": int64(gb * 1e9), "alternateTitles": list{}}
 }
 
@@ -109,6 +122,9 @@ func (s *Server) radarr(path string) any {
 	case "api/v3/movie":
 		ghost := movie(12, "Megalopolis", 2024, 0, false, true)
 		ghost["monitored"] = false
+		// Radarr peut juger disponible un film seulement annoncé.
+		announced := movie(13, "The Odyssey", 2027, 0, false, true)
+		announced["status"] = "announced"
 		french := movie(2, "Spirited Away", 2001, 11.2, true, true)
 		french["alternateTitles"] = list{obj{"title": "Le Voyage de Chihiro"}}
 		return list{
@@ -117,7 +133,7 @@ func (s *Server) radarr(path string) any {
 			movie(5, "Playtime", 1967, 31.6, true, true), movie(6, "Le Samouraï", 1967, 14.8, true, true),
 			movie(7, "In the Mood for Love", 2000, 18.3, true, true), movie(8, "Mulholland Drive", 2001, 24.5, true, true),
 			movie(9, "Le Cercle rouge", 1970, 0, false, true), movie(10, "Dune: Part Three", 2026, 0, false, false),
-			movie(11, "Perfect Days", 2023, 9.7, true, true), ghost,
+			movie(11, "Perfect Days", 2023, 9.7, true, true), ghost, announced,
 		}
 	case "api/v3/history/since":
 		return list{
@@ -145,7 +161,7 @@ func series(id int, title string, year int, gb float64, seasons ...obj) obj {
 }
 
 func (s *Server) season(n, files, aired int, lastHours float64) obj {
-	return obj{"seasonNumber": n, "statistics": obj{"episodeFileCount": files, "episodeCount": aired, "previousAiring": s.ago(lastHours)}}
+	return obj{"seasonNumber": n, "monitored": true, "statistics": obj{"totalEpisodeCount": aired, "episodeFileCount": files, "episodeCount": aired, "previousAiring": s.ago(lastHours)}}
 }
 
 func (s *Server) sonarr(path string) any {
@@ -155,6 +171,7 @@ func (s *Server) sonarr(path string) any {
 			series(1, "Severance", 2022, 96, s.season(1, 9, 9, 9999), s.season(2, 10, 10, 9999)),
 			series(2, "The Leftovers", 2014, 141, s.season(1, 10, 10, 99999)),
 			series(3, "Twin Peaks", 1990, 88, s.season(1, 5, 8, 99999)),
+			series(5, "Bleach", 2004, 0, obj{"seasonNumber": 2, "monitored": false, "statistics": obj{"episodeFileCount": 0, "episodeCount": 0, "totalEpisodeCount": 21}}),
 			series(4, "Slow Horses", 2022, 52, s.season(5, 5, 6, 6)),
 		}
 	case "api/v3/history/since":
@@ -187,6 +204,8 @@ var titles = map[string]obj{
 	"tv/2060":    {"name": "Scavengers Reign", "firstAirDate": "2023-10-19"},
 	"movie/1009": {"title": "Le Cercle rouge", "releaseDate": "1970-10-20"},
 	"movie/1010": {"title": "Dune: Part Three", "releaseDate": "2026-12-18"},
+	"movie/1013": {"title": "The Odyssey", "releaseDate": "2027-07-17"},
+	"tv/2005":    {"name": "Bleach", "firstAirDate": "2004-10-05"},
 	"movie/1052": {"title": "Flow", "releaseDate": "2024-08-29"},
 	"tv/2003":    {"name": "Twin Peaks", "firstAirDate": "1990-04-08"},
 	"tv/2004":    {"name": "Slow Horses", "firstAirDate": "2022-04-01"},
@@ -201,6 +220,7 @@ func (s *Server) seerr(path string) any {
 			s.request(4, 2, "movie", 1009, 3, "Inès", 24*12, 24*11), s.request(5, 2, "movie", 1052, 3, "Noé", 24*6, 24*5),
 			s.request(6, 2, "tv", 2003, 4, "Inès", 24*20, 24*19, 1),
 			s.request(7, 2, "movie", 1010, 3, "Camille", 24*40, 24*40), s.request(8, 2, "tv", 2004, 4, "Noé", 24*60, 24*60, 5),
+			s.request(11, 2, "tv", 2005, 3, "Inès", 24*100, 24*100, 2), s.request(12, 2, "movie", 1013, 3, "Noé", 24*50, 24*50),
 			s.request(9, 5, "tv", 2001, 5, "Inès", 24*9, 24*8, 2), s.request(10, 3, "movie", 1053, 1, "Noé", 24*30, 24*30),
 		}
 		return obj{"pageInfo": obj{"results": len(all)}, "results": all}

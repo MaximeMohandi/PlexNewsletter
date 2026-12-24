@@ -58,7 +58,7 @@
       <span>{busy ? 'Envoi' : label[main]}</span>
     </button>
   {:else}
-    <a class="stub" href={card.link} target="_blank" rel="noreferrer" aria-label="Voir {card.title} dans Seerr"><span>Voir</span></a>
+    <a class="stub" href={card.link} target="_blank" rel="noreferrer" aria-label="Voir {card.title}"><span>Voir</span></a>
   {/if}
 </article>
 

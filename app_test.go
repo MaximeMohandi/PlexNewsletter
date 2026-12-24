@@ -56,8 +56,8 @@ func TestCards(t *testing.T) {
 	}
 	want := map[string][]string{
 		"pending":  {"Close-Up|", "La Chimera|", "Scavengers Reign|"},
-		"overdue":  {"Flow|Absent de Radarr", "Le Cercle rouge|Sorti, aucun fichier trouvé", "Twin Peaks|3 épisodes manquants sur 8"},
-		"enroute":  {"Dune: Part Three|Pas encore sorti", "Slow Horses|Dernier épisode tout juste diffusé"},
+		"overdue":  {"Bleach|Saison non suivie dans Sonarr", "Flow|Absent de Radarr", "Le Cercle rouge|Sorti, aucun fichier trouvé", "Twin Peaks|3 épisodes manquants sur 8"},
+		"enroute":  {"Dune: Part Three|Pas encore sorti", "Slow Horses|Dernier épisode tout juste diffusé", "The Odyssey|Pas encore sorti"},
 		"sleeping": {"Barry Lyndon|", "Le Samouraï|", "Le Voyage de Chihiro|", "Paris, Texas|", "Playtime|", "Stalker|", "The Leftovers|", "Vacances 2019|"},
 	}
 	for g, titles := range want {
