@@ -1,0 +1,21 @@
+# Développement : MediaHub seul, branché sur les services existants, en simulation.
+services:
+  mediahub:
+    build: .
+    env_file: .env
+    environment:
+      DRY_RUN: "true"
+      PORT: "8787"
+    ports:
+      - "${PORT:-8787}:8787"
+    volumes:
+      - data:/data
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  data:

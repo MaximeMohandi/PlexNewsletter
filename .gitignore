@@ -1,7 +1,9 @@
+.env
+/data/
+/mediahub
+node_modules/
+web/dist/*
+!web/dist/.gitkeep
+CLAUDE.local.md
 bin/
 obj/
-/packages/
-riderModule.iml
-/_ReSharper.Caches/
-.idea/
-**/**/appsettings.Development.json

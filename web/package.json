@@ -1,0 +1,13 @@
+{
+  "name": "mediahub-web",
+  "private": true,
+  "type": "module",
+  "scripts": { "dev": "vite", "build": "vite build" },
+  "devDependencies": {
+    "@fontsource-variable/big-shoulders": "5.3.1",
+    "@fontsource-variable/schibsted-grotesk": "5.3.1",
+    "@sveltejs/vite-plugin-svelte": "7.4.0",
+    "svelte": "5.63.0",
+    "vite": "8.4.6"
+  }
+}

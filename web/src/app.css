@@ -1,0 +1,17 @@
+:root {
+  --ink: #10212b; --ink-2: #1b3340; --line: #2c4753;
+  --text: #f0f2ea; --text-2: #a5b9bf;
+  --pink: #f2a7b5; --orange: #f6b26b; --blue: #9dc3e6; --mint: #a9d8c2;
+  --films: #3987e5; --series: #d95926; --other: #6f868f;
+  --display: 'Big Shoulders Variable', 'Arial Narrow', sans-serif;
+  color-scheme: dark;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; background: var(--ink); }
+body { margin: 0; color: var(--text); font: 400 1rem/1.5 'Schibsted Grotesk Variable', system-ui, sans-serif; -webkit-text-size-adjust: 100%; }
+:focus-visible { outline: 3px solid var(--text) !important; outline-offset: 3px; }
+button { font: inherit; }
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, ::before, ::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+}

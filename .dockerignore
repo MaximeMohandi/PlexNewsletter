@@ -1,0 +1,7 @@
+*
+!go.mod
+!*.go
+!internal
+!web
+web/node_modules
+web/dist
