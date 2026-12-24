@@ -21,6 +21,9 @@ func main() {
 		}
 		return
 	}
+	if err := dropPrivileges(env("DATA_DIR", "data")); err != nil {
+		log.Fatal(err)
+	}
 	cfg, err := loadConfig()
 	if err != nil {
 		log.Fatal(err)

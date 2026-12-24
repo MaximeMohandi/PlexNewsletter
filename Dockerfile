@@ -16,7 +16,6 @@ FROM scratch
 COPY --from=app /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=app /mediahub /mediahub
 COPY --from=app --chown=1000:1000 /data /data
-USER 1000:1000
 ENV DATA_DIR=/data
 VOLUME /data
 EXPOSE 8787

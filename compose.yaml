@@ -12,6 +12,7 @@ services:
       - data:/data
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    user: "1000:1000"
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
