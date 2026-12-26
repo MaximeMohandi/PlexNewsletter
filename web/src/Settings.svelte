@@ -66,7 +66,7 @@
 <main>
   <div class="head">
     <h1 tabindex="-1" bind:this={title}>Réglages</h1>
-    <button type="button" class="plain" onclick={close}>Retour au dashboard</button>
+    <button type="button" class="plain" onclick={close}>Retour à Système</button>
   </div>
 
   {#if form}
@@ -145,6 +145,7 @@
 
 <style>
   main { max-width: 1360px; margin: 0 auto; padding: 0 clamp(16px, 4vw, 56px); }
+  @media (max-width: 860px) { main { padding-bottom: var(--nav); } }
   .head { display: flex; flex-wrap: wrap; align-items: end; justify-content: space-between; gap: 16px; margin: clamp(28px, 5vw, 60px) 0 clamp(32px, 4vw, 52px); }
   h1 { font: 900 clamp(3.1rem, 9.4vw, 6.4rem)/.86 var(--display); margin: 0; outline: none !important; }
   h2 { font: 800 2.1rem/1 var(--display); margin: 0 0 18px; }
@@ -191,7 +192,7 @@
   .choice input { flex: none; width: 20px; height: 20px; margin: 2px 0 0; accent-color: var(--mint); }
   .choice span { color: var(--text-2); } .choice b { display: block; color: var(--text); }
 
-  .save { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 16px 0; background: var(--ink); border-top: 1px solid var(--line); }
+  .save { position: sticky; bottom: var(--nav); display: flex; flex-wrap: wrap; align-items: center; gap: 10px 20px; padding: 16px 0; background: var(--ink); border-top: 1px solid var(--line); }
   .save button { background: var(--mint); color: var(--ink); border: 0; border-radius: 5px; padding: 11px 24px; font: 800 1.4rem/1 var(--display); cursor: pointer; }
   .save button:disabled { opacity: .45; cursor: default; }
   .save p { margin: 0; color: var(--text-2); } .save .error { color: var(--orange); font-weight: 700; }

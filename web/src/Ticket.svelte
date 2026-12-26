@@ -109,5 +109,5 @@
     font: 900 1.4rem/1 var(--display); background: var(--paper); animation: stamp .22s ease-out;
   }
   @keyframes stamp { from { scale: 1.9; opacity: 0; } }
-  @media (max-width: 480px) { .poster { flex-basis: 76px; } .body { gap: 12px; } h3 { font-size: 1.5rem; } .stub { flex-basis: 54px; } }
+  @media (max-width: 480px) { .poster { flex-basis: 76px; } .body { gap: 12px; } h3 { font-size: 1.5rem; } .stub { flex-basis: 54px; } .minor :is(button, a) { padding: 10px 0; } }
 </style>

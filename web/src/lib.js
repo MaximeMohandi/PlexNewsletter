@@ -32,3 +32,5 @@ export const moment = (iso) => new Date(iso).toLocaleString('fr-FR', { weekday: 
 
 // Découpe le Markdown simple des résumés en segments, sans jamais produire de HTML.
 export const segments = (line) => line.split(/(?<!\\)\*\*/).map((t, i) => ({ bold: i % 2 === 1, text: t.replace(/\\(.)/g, '$1') }))
+
+export const names = { radarr: 'Radarr', sonarr: 'Sonarr', seerr: 'Seerr', tautulli: 'Tautulli' }
